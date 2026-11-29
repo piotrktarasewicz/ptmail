@@ -6,6 +6,7 @@ from email.utils import getaddresses
 from html.parser import HTMLParser
 from urllib.parse import urlsplit
 
+from .bodystructure import part_message
 from .i18n import _
 from .imap_parser import decode_header_text, parse_date
 from .models import Attachment, Link, MessageContent
@@ -145,18 +146,61 @@ def _resolve_links(marked, urls):
 
 def parse_message(raw):
     message = email.message_from_bytes(raw)
+    leaves = [part for part in message.walk() if not part.is_multipart()]
+    plain, html, attachments = _sort_parts(leaves)
+    return _content(message, plain, html, [_attachment(part) for part in attachments])
+
+
+def text_parts(parts):
+    """Części z budowy wiadomości, które trzeba pobrać, żeby pokazać jej tekst."""
+    plain, html, _attachments = _sort_parts(parts, part_message)
+    return [part for part in (plain, html) if part is not None]
+
+
+def parse_partial(header, parts, payloads):
+    """Treść dużej wiadomości z nagłówka i pobranych części tekstowych.
+
+    Załączniki mają na razie tylko nazwę, typ i rozmiar; dane dojdą z pełnym pobraniem.
+    """
+    message = email.message_from_bytes(header)
+    plain, html, attachments = _sort_parts(parts, part_message)
+    return _content(
+        message,
+        _with_payload(plain, payloads),
+        _with_payload(html, payloads),
+        [_pending_attachment(part) for part in attachments],
+        complete=False,
+    )
+
+
+def _sort_parts(parts, as_message=lambda part: part):
+    """Dzieli części na pierwszą tekstową, pierwszą HTML i załączniki."""
     plain = None
     html = None
     attachments = []
-    for part in message.walk():
-        if part.is_multipart():
-            continue
-        if _is_attachment(part):
-            attachments.append(_attachment(part))
-        elif part.get_content_type() == "text/plain" and plain is None:
+    for part in parts:
+        view = as_message(part)
+        if _is_attachment(view):
+            attachments.append(part)
+        elif view.get_content_type() == "text/plain" and plain is None:
             plain = part
-        elif part.get_content_type() == "text/html" and html is None:
+        elif view.get_content_type() == "text/html" and html is None:
             html = part
+    return plain, html, attachments
+
+
+def _with_payload(part, payloads):
+    return None if part is None else part_message(part, payloads.get(part.section, b""))
+
+
+def _pending_attachment(part):
+    view = part_message(part)
+    size = part.size * 3 // 4 if part.encoding == "base64" else part.size
+    filename = decode_header_text(view.get_filename() or "") or _("załącznik")
+    return Attachment(filename, view.get_content_type(), None, size)
+
+
+def _content(message, plain, html, attachments, complete=True):
     body, links = _body(plain, html)
     return MessageContent(
         sender=decode_header_text(message.get("From", "")),
@@ -172,6 +216,7 @@ def parse_message(raw):
         cc_addresses=_addresses(message, "Cc"),
         message_id=str(message.get("Message-ID", "")).strip(),
         references=" ".join(str(message.get("References", "")).split()),
+        complete=complete,
     )
 
 

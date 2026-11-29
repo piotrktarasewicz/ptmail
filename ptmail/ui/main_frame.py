@@ -106,6 +106,8 @@ class MainFrame(wx.Frame):
         self._opened = {}
         self._removed = set()
         self._pending_open = None
+        self._waiting_complete = None
+        self._completing = set()
         self._mailbox_key = ALL_KEY
         self._composing = False
         self._sync_pending = set()
@@ -416,6 +418,8 @@ class MainFrame(wx.Frame):
         self._opened = {}
         self._removed = set()
         self._pending_open = None
+        self._waiting_complete = None
+        self._completing = set()
         self._pending_search = None
         self._search_results = []
         if self._mailbox_key == SEARCH_KEY:
@@ -504,9 +508,13 @@ class MainFrame(wx.Frame):
         ]
         return sorted(merged, key=_newest_first, reverse=True)
 
-    def _newest_visible_key(self):
+    def _newest_visible(self):
         messages = self._visible_newest_first()
-        return messages[0].key if messages else None
+        return messages[0] if messages else None
+
+    def _newest_visible_key(self):
+        newest = self._newest_visible()
+        return newest.key if newest else None
 
     def _account_for(self, email):
         return next(a for a in self._accounts if a.email == email)
@@ -567,8 +575,11 @@ class MainFrame(wx.Frame):
             if newest is not None:
                 self._play_new_mail()
                 self._sync_clean = False
-                # Przy starcie o zaznaczeniu decyduje najnowsza ze wszystkich kont.
-                if visible and not self._initial_load:
+                if visible and self._initial_load:
+                    # Przy starcie konta przychodzą po kolei, więc zaznaczenie idzie na
+                    # najnowszą z całej listy, nawet gdy ktoś zdążył przejść strzałką dalej.
+                    self._go_to_new_message(self._newest_visible())
+                elif visible:
                     self._go_to_new_message(newest)
                 self._notify_new_message(newest)
             if not silent:
@@ -628,7 +639,11 @@ class MainFrame(wx.Frame):
     def on_message_opened(self, email, folder, uid, content, raw):
         key = (email, folder, uid)
         self._remember_content(key, content)
-        self._cache.save_body(key, raw)
+        if raw is None:
+            # Duża wiadomość: jest sam tekst, a całość pobiera się już w tle.
+            self._completing.add(key)
+        else:
+            self._cache.save_body(key, raw)
         pending = self._pending_open
         if pending is not None and pending[0] == key:
             self._pending_open = None
@@ -640,6 +655,44 @@ class MainFrame(wx.Frame):
         self._opened[key] = content
         if len(self._opened) > OPENED_CACHE_SIZE:
             del self._opened[next(iter(self._opened))]
+
+    def on_message_completed(self, email, folder, uid, content, raw):
+        key = (email, folder, uid)
+        self._completing.discard(key)
+        previous = self._opened.get(key)
+        self._remember_content(key, content)
+        self._cache.save_body(key, raw)
+        if previous is not None and self._message_view.content is previous:
+            self._message_view.update_attachments(content)
+        waiting = self._waiting_complete
+        if waiting is not None and waiting[0] == key:
+            self._waiting_complete = None
+            waiting[1](content)
+
+    def on_complete_failed(self, email, folder, uid):
+        key = (email, folder, uid)
+        self._completing.discard(key)
+        waiting = self._waiting_complete
+        if waiting is not None and waiting[0] == key:
+            self._waiting_complete = None
+            self._say(_("Nie udało się pobrać załączników"))
+
+    def _when_complete(self, key, content, action):
+        """Wywołuje action z całą wiadomością; dużą najpierw dociąga z serwera."""
+        if content.complete:
+            action(content)
+            return
+        self._waiting_complete = (key, action)
+        self._say(_("Pobieranie załączników"))
+        email, folder, uid = key
+        if key not in self._completing and email in self._workers:
+            self._completing.add(key)
+            self._workers[email].complete_message(folder, uid)
+
+    def _shown_key(self):
+        """Klucz wiadomości widocznej w oknie treści."""
+        content = self._message_view.content
+        return next((k for k, c in self._opened.items() if c is content), None)
 
     def on_open_failed(self, email, folder, uid):
         pending = self._pending_open
@@ -757,6 +810,7 @@ class MainFrame(wx.Frame):
 
     def _go_to_mailboxes(self):
         self._pending_open = None
+        self._waiting_complete = None
         self._pending_search = None
         self._mailbox_view.select_key(self._mailbox_key)
         self._show_view(self._mailbox_view)
@@ -814,6 +868,7 @@ class MainFrame(wx.Frame):
 
     def _show_message(self, content):
         self._pending_search = None
+        self._waiting_complete = None
         self._message_view.show_content(content)
         self._show_view(self._message_view)
 
@@ -831,7 +886,9 @@ class MainFrame(wx.Frame):
         self._open_selected_message()
 
     def _back_to_list(self):
+        # Wyjście z wiadomości odwołuje czekanie na jej załączniki.
         self._pending_open = None
+        self._waiting_complete = None
         self._show_view(self._message_list)
 
     # Wyszukiwanie
@@ -1144,12 +1201,18 @@ class MainFrame(wx.Frame):
     def _new_message(self):
         self._compose(Draft())
 
-    def _compose_from_selected(self, build):
+    def _compose_from_selected(self, build, needs_attachments=False):
         """Odpowiedź i przekazanie idą z konta, na które przyszła wiadomość."""
         message = self._selected_with_worker()
         if message is None:
             return
-        action = lambda content: self._compose(build(content, message.account))
+        def action(content):
+            compose = lambda full: self._compose(build(full, message.account))
+            if needs_attachments:
+                self._when_complete(message.key, content, compose)
+            else:
+                compose(content)
+
         if self._message_view.IsShown():
             action(self._message_view.content)
         else:
@@ -1161,7 +1224,8 @@ class MainFrame(wx.Frame):
         )
 
     def _forward(self):
-        self._compose_from_selected(forward_draft)
+        # Przekazanie zabiera załączniki, więc duża wiadomość musi być pobrana cała.
+        self._compose_from_selected(forward_draft, needs_attachments=True)
 
     # Linki
 
@@ -1193,6 +1257,15 @@ class MainFrame(wx.Frame):
 
     # Załączniki
 
+    def _with_shown_attachments(self, action):
+        """Wywołuje action z załącznikami widocznej wiadomości, gdy będą już pobrane."""
+        content = self._message_view.content
+        key = self._shown_key()
+        if content.complete or key is None:
+            action(content.attachments)
+            return
+        self._when_complete(key, content, lambda full: action(full.attachments))
+
     def _open_attachment(self):
         attachment = self._message_view.selected_attachment()
         if attachment is None:
@@ -1200,6 +1273,10 @@ class MainFrame(wx.Frame):
         if not can_open(attachment):
             self._say(_("Tego typu pliku nie można otworzyć, można go zapisać"))
             return
+        index = self._message_view.attachments.GetSelection()
+        self._with_shown_attachments(lambda attachments: self._open_file(attachments[index]))
+
+    def _open_file(self, attachment):
         try:
             open_attachment(attachment)
         except OSError:
@@ -1219,6 +1296,12 @@ class MainFrame(wx.Frame):
             if dialog.ShowModal() != wx.ID_OK:
                 return
             path = dialog.GetPath()
+        index = self._message_view.attachments.GetSelection()
+        self._with_shown_attachments(
+            lambda attachments: self._write_file(attachments[index], path)
+        )
+
+    def _write_file(self, attachment, path):
         try:
             with open(path, "wb") as file:
                 file.write(attachment.data)
@@ -1237,8 +1320,11 @@ class MainFrame(wx.Frame):
             if dialog.ShowModal() != wx.ID_OK:
                 return
             folder = dialog.GetPath()
+        self._with_shown_attachments(lambda attachments: self._write_all(attachments, folder))
+
+    def _write_all(self, attachments, folder):
         try:
-            save_to_folder(content.attachments, folder)
+            save_to_folder(attachments, folder)
         except OSError:
             self._say(_("Nie udało się zapisać załączników"))
         else:

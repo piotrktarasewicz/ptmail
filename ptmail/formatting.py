@@ -67,7 +67,7 @@ def attachment_sentence(attachment):
     extension = PurePath(attachment.filename).suffix.lstrip(".")
     kind = extension or attachment.content_type.partition("/")[2]
     return ", ".join(
-        (attachment.filename, kind.upper(), format_size(len(attachment.data)))
+        (attachment.filename, kind.upper(), format_size(attachment.byte_size))
     )
 
 

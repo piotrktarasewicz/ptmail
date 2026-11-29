@@ -32,7 +32,12 @@ class Message:
 class Attachment:
     filename: str
     content_type: str
-    data: bytes
+    data: bytes | None  # None, dopóki dużej wiadomości nie pobrano w całości
+    size: int = 0  # przybliżony rozmiar, gdy danych jeszcze nie ma
+
+    @property
+    def byte_size(self):
+        return len(self.data) if self.data is not None else self.size
 
 
 @dataclass(frozen=True)
@@ -66,3 +71,5 @@ class MessageContent:
     cc_addresses: tuple[tuple[str, str], ...] = ()
     message_id: str = ""
     references: str = ""
+    # False, gdy pobrano sam tekst dużej wiadomości, a załączniki dopiero idą w tle.
+    complete: bool = True

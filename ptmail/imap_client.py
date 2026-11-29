@@ -5,6 +5,7 @@ import time
 from dataclasses import replace
 from datetime import date, timedelta
 
+from .bodystructure import parse_parts, parse_size
 from .contacts import contacts_from_headers
 from .imap_parser import (
     parse_body,
@@ -27,6 +28,8 @@ SEARCH_LIMIT = 100
 SENT_SCAN_LIMIT = 500
 FETCH_ITEMS = "(UID FLAGS BODYSTRUCTURE BODY.PEEK[HEADER.FIELDS (FROM SUBJECT DATE)])"
 RECIPIENT_ITEMS = "(BODY.PEEK[HEADER.FIELDS (TO CC)])"
+OUTLINE_ITEMS = "(RFC822.SIZE BODYSTRUCTURE)"
+SECTION_RE = re.compile(rb"BODY\[([0-9.]+|HEADER)\]")
 # Skróty miesięcy z RFC 3501, bo strftime zależy od ustawień regionalnych.
 MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
 
@@ -157,6 +160,32 @@ class ImapClient:
             raise ImapError(f"Brak wiadomości {uid}")
         self._call(self._imap.uid, "STORE", str(uid), "+FLAGS.SILENT", "(\\Seen)")
         return raw
+
+    def fetch_outline(self, folder, uid):
+        """Rozmiar i budowa wiadomości, bez jej treści. Zwraca (rozmiar, części)."""
+        self._call(self._imap.select, quote(folder), False)
+        data = self._call(self._imap.uid, "FETCH", str(uid), OUTLINE_ITEMS)
+        return parse_size(data), parse_parts(data)
+
+    def fetch_sections(self, folder, uid, sections):
+        """Pobiera nagłówek i wybrane części, oznaczając wiadomość jako przeczytaną.
+
+        Zwraca (nagłówek, słownik części). Wywołuje się po fetch_outline.
+        """
+        self._call(self._imap.select, quote(folder), False)
+        items = " ".join(["BODY.PEEK[HEADER]"] + [f"BODY.PEEK[{s}]" for s in sections])
+        data = self._call(self._imap.uid, "FETCH", str(uid), f"({items})")
+        found = {}
+        for item in data:
+            if isinstance(item, tuple):
+                match = SECTION_RE.search(item[0])
+                if match:
+                    found[match.group(1).decode("ascii")] = item[1]
+        header = found.pop("HEADER", None)
+        if header is None:
+            raise ImapError(f"Brak wiadomości {uid}")
+        self._call(self._imap.uid, "STORE", str(uid), "+FLAGS.SILENT", "(\\Seen)")
+        return header, found
 
     def append(self, role, flags, raw):
         """Dopisuje wiadomość do folderu o danej roli, np. Wysłane lub Robocze."""

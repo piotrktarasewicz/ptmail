@@ -22,6 +22,12 @@ class FakeClient:
     def close(self):
         self.connected = False
 
+    def fetch_outline(self, folder, uid):
+        if self.failures:
+            self.failures -= 1
+            raise ImapConnectionError("zerwane")
+        return len(RAW), None
+
     def fetch_message(self, folder, uid):
         if self.failures:
             self.failures -= 1

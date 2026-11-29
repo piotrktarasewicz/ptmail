@@ -127,6 +127,8 @@ Skróty dostępne w całym oknie wiadomości:
 
 Domyślny folder zapisu to Pobrane, z możliwością zmiany w ustawieniach.
 
+Duża wiadomość, powyżej około pół megabajta, otwiera się od samego tekstu: program pobiera z serwera jej budowę, nagłówek i części tekstowe, a resztę ściąga w tle. Lista załączników z nazwą, typem i przybliżonym rozmiarem jest widoczna od razu. Otwarcie, zapisanie załącznika albo przekazanie dalej przed końcem pobierania mówi „Pobieranie załączników” i dzieje się, gdy pobieranie się skończy; wyjście z wiadomości to odwołuje. Gdy serwer opisze budowę wiadomości nietypowo, program pobiera ją w całości jak małą.
+
 ## Pisanie wiadomości
 
 Okno pisania ma pola w stałej kolejności Tab: **Od, Do, DW, Temat, Treść, Załączniki, Wyślij**. Przy nowej wiadomości fokus startuje w polu Do, przy odpowiedzi w treści.

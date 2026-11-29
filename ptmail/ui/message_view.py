@@ -43,6 +43,19 @@ class MessageView(wx.Panel):
         self.attachments.Show(has_attachments)
         self.Layout()
 
+    def update_attachments(self, content):
+        """Podmienia załączniki po pobraniu całej wiadomości, nie ruszając treści ani kursora."""
+        index = self.attachments.GetSelection()
+        self.content = content
+        rows = [attachment_sentence(a) for a in content.attachments]
+        for row, text in enumerate(rows[: self.attachments.GetCount()]):
+            if self.attachments.GetString(row) != text:
+                self.attachments.SetString(row, text)
+        if self.attachments.GetCount() != len(rows):
+            self.attachments.Set(rows)
+            if rows:
+                self.attachments.SetSelection(min(max(index, 0), len(rows) - 1))
+
     def focus(self):
         self.text.SetFocus()
 

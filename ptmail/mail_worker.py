@@ -6,12 +6,14 @@ from dataclasses import dataclass
 
 from .i18n import _
 from .imap_client import ImapAuthError, ImapClient, ImapConnectionError, ImapError
-from .message_parser import parse_message
+from .message_parser import parse_message, parse_partial, text_parts
 from .smtp_client import SmtpAuthError, SmtpError, SmtpRecipientError, send_mail
 
 logger = logging.getLogger(__name__)
 INBOX = "INBOX"
 RETRY_SECONDS = 60
+# Większe wiadomości otwierają się od samego tekstu, a załączniki dochodzą w tle.
+FULL_FETCH_LIMIT = 500_000
 
 
 @dataclass(frozen=True)
@@ -23,6 +25,14 @@ class Request:
 
 @dataclass(frozen=True)
 class OpenMessage:
+    folder: str
+    uid: int
+
+
+@dataclass(frozen=True)
+class CompleteMessage:
+    """Pobranie w tle całej dużej wiadomości, której tekst już widać."""
+
     folder: str
     uid: int
 
@@ -98,6 +108,10 @@ class MailWorker(threading.Thread):
     def open_message(self, folder, uid):
         self._requests.put(OpenMessage(folder, uid))
 
+    def complete_message(self, folder, uid):
+        """Ponawia pobranie całej dużej wiadomości, np. po wcześniejszym błędzie."""
+        self._requests.put(CompleteMessage(folder, uid))
+
     def send(self, recipients, raw, on_done):
         self._requests.put(SendMail(tuple(recipients), raw, on_done))
 
@@ -119,6 +133,8 @@ class MailWorker(threading.Thread):
             if isinstance(request, OpenMessage):
                 # Bez ponawiania: otwarcie po minucie przesunęłoby fokus bez działania użytkownika.
                 self._open_message(request)
+            elif isinstance(request, CompleteMessage):
+                self._complete_message(request)
             elif isinstance(request, MessageAction):
                 self._perform(request)
             elif isinstance(request, Search):
@@ -177,8 +193,8 @@ class MailWorker(threading.Thread):
 
     def _open_message(self, request):
         try:
-            raw = self._with_client(
-                self._client.fetch_message, request.folder, request.uid
+            content, raw = self._with_client(
+                self._fetch_for_reading, request.folder, request.uid
             )
         except ImapError as error:
             self._log("Otwieranie wiadomości", error)
@@ -186,7 +202,37 @@ class MailWorker(threading.Thread):
             self._emit(self._listener.on_open_failed, request.folder, request.uid)
             return
         self._emit(
-            self._listener.on_message_opened,
+            self._listener.on_message_opened, request.folder, request.uid, content, raw
+        )
+        if raw is None:
+            self._requests.put(CompleteMessage(request.folder, request.uid))
+
+    def _fetch_for_reading(self, folder, uid):
+        """Zwraca (treść, surowa wiadomość); przy dużej wiadomości bez surowej, czyli None."""
+        size, parts = self._client.fetch_outline(folder, uid)
+        if size is not None and size > FULL_FETCH_LIMIT and parts:
+            try:
+                sections = [part.section for part in text_parts(parts)]
+                header, payloads = self._client.fetch_sections(folder, uid, sections)
+                return parse_partial(header, parts, payloads), None
+            except (ValueError, IndexError, TypeError, LookupError) as error:
+                # Nietypowa budowa od serwera: pobieramy całość, jak przy małej wiadomości.
+                logger.warning("Budowa wiadomości: %s", type(error).__name__)
+        raw = self._client.fetch_message(folder, uid)
+        return parse_message(raw), raw
+
+    def _complete_message(self, request):
+        try:
+            raw = self._with_client(
+                self._client.fetch_message, request.folder, request.uid
+            )
+        except ImapError as error:
+            self._log("Pobieranie załączników", error)
+            self._client.close()
+            self._emit(self._listener.on_complete_failed, request.folder, request.uid)
+            return
+        self._emit(
+            self._listener.on_message_completed,
             request.folder,
             request.uid,
             parse_message(raw),

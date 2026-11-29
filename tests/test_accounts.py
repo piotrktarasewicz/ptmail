@@ -213,6 +213,15 @@ def test_startup_stays_on_newest_as_accounts_arrive(frame):
     assert frame._message_list.selected_key() == (WORK.email, "INBOX", 1)
 
 
+def test_new_mail_at_startup_takes_user_who_moved_to_newest(frame):
+    frame._initial_load = True
+    frame._messages[(WORK.email, "INBOX")] = []
+    frame.on_messages(GMAIL.email, "INBOX", [message(1, 9), message(2, 8)], False)
+    frame._message_list.select_key((GMAIL.email, "INBOX", 2))
+    frame.on_messages(WORK.email, "INBOX", [message(1, 11)], True)
+    assert frame._message_list.selected_key() == (WORK.email, "INBOX", 1)
+
+
 def test_startup_does_not_move_user_who_already_moved(frame):
     frame._initial_load = True
     frame.on_messages(GMAIL.email, "INBOX", [message(1, 9), message(2, 8)], False)
