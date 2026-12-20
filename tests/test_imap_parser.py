@@ -52,6 +52,27 @@ def test_icloud_roles_come_from_names():
     assert [folder.label for folder in folders] == ["Odebrane", "Wysłane", "Kosz"]
 
 
+def test_polish_and_nested_names_give_roles():
+    folders = parse_folders(
+        [
+            b'(\\HasNoChildren) "." "INBOX.Sent"',
+            b'(\\HasNoChildren) "/" "Kosz"',
+            b'(\\HasNoChildren) "/" "Spam"',
+            b'(\\HasNoChildren) "/" "Szkice"',
+            b'(\\HasNoChildren) "/" "Wys&AUI-ane stare"',
+            b'(\\HasNoChildren) "/" INBOX',
+        ]
+    )
+    assert [(folder.label, folder.role) for folder in folders] == [
+        ("Odebrane", "inbox"),
+        ("Wysłane", "sent"),
+        ("Robocze", "drafts"),
+        ("Kosz", "trash"),
+        ("Spam", "junk"),
+        ("Wysłane stare", None),
+    ]
+
+
 def test_list_item_with_literal_name():
     folder = parse_list_item((b'(\\HasNoChildren) "/" {5}', b'a"b c'))
     assert folder.name == 'a"b c'

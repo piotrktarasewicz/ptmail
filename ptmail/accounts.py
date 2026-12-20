@@ -47,6 +47,21 @@ PROVIDERS = {
         app_password=False,
         login_hint=_("Sprawdź, czy w ustawieniach poczty Interia włączony jest dostęp dla programów pocztowych"),
     ),
+    # Serwer przed zalogowaniem nie zgłasza MOVE ani ról folderów, więc
+    # przenosimy przez kopiowanie i rozpoznajemy foldery także po nazwie.
+    "gazeta": Provider(
+        "gazeta",
+        "Gazeta.pl",
+        "imap.gazeta.pl",
+        993,
+        "smtp.gazeta.pl",
+        587,
+        False,
+        False,
+        supports_move=False,
+        app_password=False,
+        login_hint=_("Sprawdź, czy w ustawieniach poczty Gazeta.pl włączony jest dostęp przez IMAP"),
+    ),
 }
 
 

@@ -34,15 +34,29 @@ ROLE_FLAGS = {
     b"\\spam": "junk",  # tak nazywa go XLIST
     b"\\archive": "archive",
 }
-# iCloud nie zawsze zgłasza role flagami, więc rozpoznajemy je też po nazwie.
+# iCloud i Gazeta.pl nie zawsze zgłaszają role flagami, więc rozpoznajemy je
+# też po nazwie, angielskiej albo polskiej.
 ROLE_NAMES = {
     "inbox": "inbox",
+    "sent": "sent",
     "sent messages": "sent",
+    "sent items": "sent",
+    "wysłane": "sent",
     "drafts": "drafts",
+    "robocze": "drafts",
+    "szkice": "drafts",
+    "kopie robocze": "drafts",
+    "trash": "trash",
     "deleted messages": "trash",
+    "deleted items": "trash",
+    "kosz": "trash",
     "junk": "junk",
+    "spam": "junk",
     "archive": "archive",
+    "archiwum": "archive",
 }
+# Niektóre serwery trzymają foldery wewnątrz Odebranych, np. INBOX.Sent.
+INBOX_PREFIXES = ("inbox.", "inbox/")
 # \All i \Important to gmailowe Wszystkie wiadomości i Ważne, które dublują skrzynkę.
 SKIPPED_FLAGS = {b"\\noselect", b"\\nonexistent", b"\\all", b"\\important"}
 SKIPPED_SEARCH_ROLES = {"trash", "junk"}
@@ -206,7 +220,10 @@ def _folder_role(name, flags):
     for flag, role in ROLE_FLAGS.items():
         if flag in flags:
             return role
-    return ROLE_NAMES.get(name.casefold())
+    plain = decode_mutf7(name).casefold()
+    for prefix in INBOX_PREFIXES:
+        plain = plain.removeprefix(prefix)
+    return ROLE_NAMES.get(plain)
 
 
 def _folder_label(name, role):

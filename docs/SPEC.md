@@ -24,8 +24,11 @@ Wszystkie trzy konta obsługujemy jednym protokołem: IMAP do odbioru i SMTP do 
 | Gmail 2 | imap.gmail.com:993 (SSL) | smtp.gmail.com:587 (STARTTLS) | hasło aplikacji Google |
 | iCloud | imap.mail.me.com:993 (SSL) | smtp.mail.me.com:587 (STARTTLS) | hasło aplikacji Apple ID |
 | Interia | poczta.interia.pl:993 (SSL) | poczta.interia.pl:587 (STARTTLS) | zwykłe hasło konta; w ustawieniach poczty trzeba włączyć dostęp dla programów pocztowych |
+| Gazeta.pl | imap.gazeta.pl:993 (SSL) | smtp.gazeta.pl:587 (STARTTLS) | zwykłe hasło konta; przy odrzuconym logowaniu program radzi sprawdzić, czy dostęp przez IMAP jest włączony |
 
 Interia nie ogłasza polecenia MOVE, więc PT Mail przenosi wiadomość przez kopię, a potem usuwa oryginał. Role folderów bierze z polecenia XLIST. Wysłaną pocztę do folderu Wysłane zapisuje PT Mail.
+
+Gazeta.pl przed zalogowaniem nie zgłasza ani MOVE, ani ról folderów, więc PT Mail przenosi wiadomości przez kopię i usunięcie, a Wysłaną pocztę zapisuje sam. Gdy serwer nie oznaczy folderów flagami, role rozpoznaje po nazwie, polskiej lub angielskiej (np. Wysłane/Sent, Kosz/Trash, Spam, Szkice/Drafts, Archiwum), także wewnątrz Odebranych (INBOX.Sent).
 
 Stos technologiczny:
 

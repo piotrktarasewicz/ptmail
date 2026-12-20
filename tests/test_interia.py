@@ -162,7 +162,7 @@ def choose(dialog, key):
 
 
 def test_interia_is_on_provider_list(dialog):
-    assert dialog._provider.GetStrings() == ["Gmail", "iCloud", "Interia"]
+    assert dialog._provider.GetStrings() == ["Gmail", "iCloud", "Interia", "Gazeta.pl"]
 
 
 def test_password_label_follows_provider(dialog):
@@ -204,3 +204,14 @@ def test_rejected_login_says_what_to_check():
     assert "dostęp dla programów pocztowych" in interia
     gmail = ad.AccountDialog._login_error(PROVIDERS["gmail"])
     assert gmail == "Serwer odrzucił adres lub hasło aplikacji"
+
+
+def test_gazeta_uses_ordinary_password_and_copy_instead_of_move(dialog):
+    provider = PROVIDERS["gazeta"]
+    assert (provider.imap_host, provider.imap_port) == ("imap.gazeta.pl", 993)
+    assert (provider.smtp_host, provider.smtp_port) == ("smtp.gazeta.pl", 587)
+    assert not provider.supports_move
+    assert not provider.saves_sent
+    choose(dialog, "gazeta")
+    assert dialog._password.GetPrevSibling().GetLabel() == "Hasło:"
+    assert "Gazeta.pl" in ad.AccountDialog._login_error(provider)
